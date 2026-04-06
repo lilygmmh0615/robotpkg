@@ -1,0 +1,598 @@
+<?xml version="1.0"?>
+<robot name="arm_hand">
+
+  <!-- ── World frame ─────────────────────────────────────────────────── -->
+  <link name="world"/>
+
+  <joint name="world_to_base" type="fixed">
+    <parent link="world"/>
+    <child link="arm_base"/>
+    <origin xyz="0 0 0" rpy="0 0 0"/>
+  </joint>
+
+  <!-- ── Pedestal ───────────────────────────────────────────────────── -->
+  <link name="arm_base">
+    <visual>
+      <origin xyz="0 0 0.175" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.055" length="0.35"/></geometry>
+      <material name="dark_gray"><color rgba="0.25 0.25 0.25 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0.175" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.055" length="0.35"/></geometry>
+    </collision>
+    <inertial>
+      <origin xyz="0 0 0.175" rpy="0 0 0"/>
+      <mass value="2.0"/>
+      <inertia ixx="0.02127" ixy="0" ixz="0"
+               iyy="0.02127" iyz="0"
+               izz="0.003025"/>
+    </inertial>
+  </link>
+
+  <!-- ── Shoulder pan (Z axis) ───────────────────────────────────────── -->
+  <joint name="shoulder_pan_joint" type="revolute">
+    <parent link="arm_base"/>
+    <child link="shoulder_link"/>
+    <origin xyz="0 0 0.35" rpy="0 0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-3.14159" upper="3.14159" effort="150" velocity="2.0"/>
+    <dynamics damping="0.5" friction="0.1"/>
+  </joint>
+
+  <link name="shoulder_link">
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><sphere radius="0.048"/></geometry>
+      <material name="blue"><color rgba="0.15 0.35 0.85 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><sphere radius="0.048"/></geometry>
+    </collision>
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="0.35"/>
+      <inertia ixx="0.000322" ixy="0" ixz="0"
+               iyy="0.000322" iyz="0"
+               izz="0.000322"/>
+    </inertial>
+  </link>
+
+  <!-- ── Shoulder tilt (Y axis) ──────────────────────────────────────── -->
+  <joint name="shoulder_tilt_joint" type="revolute">
+    <parent link="shoulder_link"/>
+    <child link="upper_arm_link"/>
+    <origin xyz="0 0 0" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="-0.7854" upper="2.3562" effort="150" velocity="2.0"/>
+    <dynamics damping="0.5" friction="0.1"/>
+  </joint>
+
+  <link name="upper_arm_link">
+    <visual>
+      <origin xyz="0 0 0.14" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.026" length="0.28"/></geometry>
+      <material name="silver"><color rgba="0.72 0.72 0.78 1"/></material>
+    </visual>
+    <visual>
+      <origin xyz="0 0 0.28" rpy="0 0 0"/>
+      <geometry><sphere radius="0.033"/></geometry>
+      <material name="blue"/>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0.14" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.026" length="0.28"/></geometry>
+    </collision>
+    <inertial>
+      <origin xyz="0 0 0.14" rpy="0 0 0"/>
+      <mass value="0.45"/>
+      <inertia ixx="0.003014" ixy="0" ixz="0"
+               iyy="0.003014" iyz="0"
+               izz="0.000152"/>
+    </inertial>
+  </link>
+
+  <!-- ── Elbow flex (Y axis) ─────────────────────────────────────────── -->
+  <joint name="elbow_flex_joint" type="revolute">
+    <parent link="upper_arm_link"/>
+    <child link="forearm_link"/>
+    <origin xyz="0 0 0.28" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="0" upper="2.9671" effort="100" velocity="2.0"/>
+    <dynamics damping="0.4" friction="0.1"/>
+  </joint>
+
+  <link name="forearm_link">
+    <visual>
+      <origin xyz="0 0 0.11" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.021" length="0.22"/></geometry>
+      <material name="silver"/>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0.11" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.021" length="0.22"/></geometry>
+    </collision>
+    <inertial>
+      <origin xyz="0 0 0.11" rpy="0 0 0"/>
+      <mass value="0.30"/>
+      <inertia ixx="0.001243" ixy="0" ixz="0"
+               iyy="0.001243" iyz="0"
+               izz="0.0000662"/>
+    </inertial>
+  </link>
+
+  <!-- ── Wrist flex (Y axis) ─────────────────────────────────────────── -->
+  <joint name="wrist_flex_joint" type="revolute">
+    <parent link="forearm_link"/>
+    <child link="wrist_link"/>
+    <origin xyz="0 0 0.22" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="-1.5708" upper="1.5708" effort="50" velocity="2.5"/>
+    <dynamics damping="0.3" friction="0.05"/>
+  </joint>
+
+  <link name="wrist_link">
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><sphere radius="0.028"/></geometry>
+      <material name="blue"/>
+    </visual>
+    <visual>
+      <origin xyz="0 0 0.04" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.022" length="0.08"/></geometry>
+      <material name="silver"/>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0.04" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.022" length="0.08"/></geometry>
+    </collision>
+    <inertial>
+      <origin xyz="0 0 0.04" rpy="0 0 0"/>
+      <mass value="0.12"/>
+      <inertia ixx="0.0000790" ixy="0" ixz="0"
+               iyy="0.0000790" iyz="0"
+               izz="0.0000290"/>
+    </inertial>
+  </link>
+
+  <!-- ── Wrist rotate (Z axis) ───────────────────────────────────────── -->
+  <joint name="wrist_rotate_joint" type="revolute">
+    <parent link="wrist_link"/>
+    <child link="palm_link"/>
+    <origin xyz="0 0 0.085" rpy="0 0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-1.5708" upper="1.5708" effort="30" velocity="3.0"/>
+    <dynamics damping="0.2" friction="0.05"/>
+  </joint>
+
+  <!-- ── Palm ──────────────────────────────────────────────────────────── -->
+  <link name="palm_link">
+    <visual>
+      <origin xyz="0 0 0.035" rpy="0 0 0"/>
+      <geometry><box size="0.060 0.018 0.070"/></geometry>
+      <material name="skin"><color rgba="0.90 0.75 0.60 1"/></material>
+    </visual>
+    <visual>
+      <origin xyz="0 0 0.072" rpy="0 0 0"/>
+      <geometry><box size="0.062 0.020 0.012"/></geometry>
+      <material name="skin"/>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0.035" rpy="0 0 0"/>
+      <geometry><box size="0.060 0.018 0.082"/></geometry>
+    </collision>
+    <inertial>
+      <origin xyz="0 0 0.035" rpy="0 0 0"/>
+      <mass value="0.18"/>
+      <inertia ixx="0.0000784" ixy="0" ixz="0"
+               iyy="0.0001275" iyz="0"
+               izz="0.0000589"/>
+    </inertial>
+  </link>
+
+  <!-- ═══════════════════════  FINGERS  ═══════════════════════════════ -->
+
+  <!-- ── Index MCP ──────────────────────────────────────────────────── -->
+  <joint name="index_mcp_joint" type="revolute">
+    <parent link="palm_link"/>
+    <child link="index_proximal_link"/>
+    <origin xyz="0.020 0.001 0.074" rpy="0 0 0"/>
+    <axis xyz="1 0 0"/>
+    <limit lower="0" upper="1.5708" effort="8" velocity="4.0"/>
+    <dynamics damping="0.1" friction="0.02"/>
+  </joint>
+  <link name="index_proximal_link">
+    <visual>
+      <origin xyz="0 0 0.025" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.0085" length="0.050"/></geometry>
+      <material name="skin"/>
+    </visual>
+    <visual>
+      <origin xyz="0 0 0.050" rpy="0 0 0"/>
+      <geometry><sphere radius="0.009"/></geometry>
+      <material name="skin"/>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0.025" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.0085" length="0.050"/></geometry>
+    </collision>
+    <inertial>
+      <origin xyz="0 0 0.025" rpy="0 0 0"/>
+      <mass value="0.010"/>
+      <inertia ixx="0.0000225" ixy="0" ixz="0"
+               iyy="0.0000225" iyz="0"
+               izz="0.000000361"/>
+    </inertial>
+  </link>
+
+  <!-- ── Index PIP ──────────────────────────────────────────────────── -->
+  <joint name="index_pip_joint" type="revolute">
+    <parent link="index_proximal_link"/>
+    <child link="index_distal_link"/>
+    <origin xyz="0 0 0.050" rpy="0 0 0"/>
+    <axis xyz="1 0 0"/>
+    <limit lower="0" upper="1.5708" effort="4" velocity="4.0"/>
+    <dynamics damping="0.1" friction="0.02"/>
+  </joint>
+  <link name="index_distal_link">
+    <visual>
+      <origin xyz="0 0 0.018" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.0075" length="0.036"/></geometry>
+      <material name="skin"/>
+    </visual>
+    <visual>
+      <origin xyz="0 0 0.036" rpy="0 0 0"/>
+      <geometry><sphere radius="0.008"/></geometry>
+      <material name="skin"/>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0.018" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.0075" length="0.036"/></geometry>
+    </collision>
+    <inertial>
+      <origin xyz="0 0 0.018" rpy="0 0 0"/>
+      <mass value="0.007"/>
+      <inertia ixx="0.0000087" ixy="0" ixz="0"
+               iyy="0.0000087" iyz="0"
+               izz="0.000000197"/>
+    </inertial>
+  </link>
+
+  <!-- ── Middle MCP ─────────────────────────────────────────────────── -->
+  <joint name="middle_mcp_joint" type="revolute">
+    <parent link="palm_link"/>
+    <child link="middle_proximal_link"/>
+    <origin xyz="0.000 0.001 0.076" rpy="0 0 0"/>
+    <axis xyz="1 0 0"/>
+    <limit lower="0" upper="1.5708" effort="8" velocity="4.0"/>
+    <dynamics damping="0.1" friction="0.02"/>
+  </joint>
+  <link name="middle_proximal_link">
+    <visual>
+      <origin xyz="0 0 0.027" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.0090" length="0.054"/></geometry>
+      <material name="skin"/>
+    </visual>
+    <visual>
+      <origin xyz="0 0 0.054" rpy="0 0 0"/>
+      <geometry><sphere radius="0.010"/></geometry>
+      <material name="skin"/>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0.027" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.0090" length="0.054"/></geometry>
+    </collision>
+    <inertial>
+      <origin xyz="0 0 0.027" rpy="0 0 0"/>
+      <mass value="0.011"/>
+      <inertia ixx="0.0000275" ixy="0" ixz="0"
+               iyy="0.0000275" iyz="0"
+               izz="0.000000446"/>
+    </inertial>
+  </link>
+
+  <!-- ── Middle PIP ─────────────────────────────────────────────────── -->
+  <joint name="middle_pip_joint" type="revolute">
+    <parent link="middle_proximal_link"/>
+    <child link="middle_distal_link"/>
+    <origin xyz="0 0 0.054" rpy="0 0 0"/>
+    <axis xyz="1 0 0"/>
+    <limit lower="0" upper="1.5708" effort="4" velocity="4.0"/>
+    <dynamics damping="0.1" friction="0.02"/>
+  </joint>
+  <link name="middle_distal_link">
+    <visual>
+      <origin xyz="0 0 0.019" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.0080" length="0.038"/></geometry>
+      <material name="skin"/>
+    </visual>
+    <visual>
+      <origin xyz="0 0 0.038" rpy="0 0 0"/>
+      <geometry><sphere radius="0.009"/></geometry>
+      <material name="skin"/>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0.019" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.0080" length="0.038"/></geometry>
+    </collision>
+    <inertial>
+      <origin xyz="0 0 0.019" rpy="0 0 0"/>
+      <mass value="0.008"/>
+      <inertia ixx="0.0000102" ixy="0" ixz="0"
+               iyy="0.0000102" iyz="0"
+               izz="0.000000256"/>
+    </inertial>
+  </link>
+
+  <!-- ── Ring MCP ───────────────────────────────────────────────────── -->
+  <joint name="ring_mcp_joint" type="revolute">
+    <parent link="palm_link"/>
+    <child link="ring_proximal_link"/>
+    <origin xyz="-0.020 0.001 0.074" rpy="0 0 0"/>
+    <axis xyz="1 0 0"/>
+    <limit lower="0" upper="1.5708" effort="8" velocity="4.0"/>
+    <dynamics damping="0.1" friction="0.02"/>
+  </joint>
+  <link name="ring_proximal_link">
+    <visual>
+      <origin xyz="0 0 0.025" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.0082" length="0.050"/></geometry>
+      <material name="skin"/>
+    </visual>
+    <visual>
+      <origin xyz="0 0 0.050" rpy="0 0 0"/>
+      <geometry><sphere radius="0.009"/></geometry>
+      <material name="skin"/>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0.025" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.0082" length="0.050"/></geometry>
+    </collision>
+    <inertial>
+      <origin xyz="0 0 0.025" rpy="0 0 0"/>
+      <mass value="0.010"/>
+      <inertia ixx="0.0000218" ixy="0" ixz="0"
+               iyy="0.0000218" iyz="0"
+               izz="0.000000336"/>
+    </inertial>
+  </link>
+
+  <!-- ── Ring PIP ───────────────────────────────────────────────────── -->
+  <joint name="ring_pip_joint" type="revolute">
+    <parent link="ring_proximal_link"/>
+    <child link="ring_distal_link"/>
+    <origin xyz="0 0 0.050" rpy="0 0 0"/>
+    <axis xyz="1 0 0"/>
+    <limit lower="0" upper="1.5708" effort="4" velocity="4.0"/>
+    <dynamics damping="0.1" friction="0.02"/>
+  </joint>
+  <link name="ring_distal_link">
+    <visual>
+      <origin xyz="0 0 0.018" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.0072" length="0.036"/></geometry>
+      <material name="skin"/>
+    </visual>
+    <visual>
+      <origin xyz="0 0 0.036" rpy="0 0 0"/>
+      <geometry><sphere radius="0.008"/></geometry>
+      <material name="skin"/>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0.018" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.0072" length="0.036"/></geometry>
+    </collision>
+    <inertial>
+      <origin xyz="0 0 0.018" rpy="0 0 0"/>
+      <mass value="0.007"/>
+      <inertia ixx="0.0000085" ixy="0" ixz="0"
+               iyy="0.0000085" iyz="0"
+               izz="0.000000181"/>
+    </inertial>
+  </link>
+
+  <!-- ── Thumb CMC ──────────────────────────────────────────────────── -->
+  <joint name="thumb_cmc_joint" type="revolute">
+    <parent link="palm_link"/>
+    <child link="thumb_proximal_link"/>
+    <origin xyz="0.038 0.000 0.014" rpy="0 0.3 -0.4"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-0.2" upper="1.2" effort="8" velocity="4.0"/>
+    <dynamics damping="0.1" friction="0.02"/>
+  </joint>
+  <link name="thumb_proximal_link">
+    <visual>
+      <origin xyz="0 0 0.022" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.0095" length="0.044"/></geometry>
+      <material name="skin"/>
+    </visual>
+    <visual>
+      <origin xyz="0 0 0.044" rpy="0 0 0"/>
+      <geometry><sphere radius="0.010"/></geometry>
+      <material name="skin"/>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0.022" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.0095" length="0.044"/></geometry>
+    </collision>
+    <inertial>
+      <origin xyz="0 0 0.022" rpy="0 0 0"/>
+      <mass value="0.010"/>
+      <inertia ixx="0.0000186" ixy="0" ixz="0"
+               iyy="0.0000186" iyz="0"
+               izz="0.000000451"/>
+    </inertial>
+  </link>
+
+  <!-- ── Thumb MCP ──────────────────────────────────────────────────── -->
+  <joint name="thumb_mcp_joint" type="revolute">
+    <parent link="thumb_proximal_link"/>
+    <child link="thumb_distal_link"/>
+    <origin xyz="0 0 0.044" rpy="0 0 0"/>
+    <axis xyz="1 0 0"/>
+    <limit lower="-0.3" upper="1.2" effort="5" velocity="4.0"/>
+    <dynamics damping="0.1" friction="0.02"/>
+  </joint>
+  <link name="thumb_distal_link">
+    <visual>
+      <origin xyz="0 0 0.018" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.0085" length="0.036"/></geometry>
+      <material name="skin"/>
+    </visual>
+    <visual>
+      <origin xyz="0 0 0.036" rpy="0 0 0"/>
+      <geometry><sphere radius="0.009"/></geometry>
+      <material name="skin"/>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0.018" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.0085" length="0.036"/></geometry>
+    </collision>
+    <inertial>
+      <origin xyz="0 0 0.018" rpy="0 0 0"/>
+      <mass value="0.007"/>
+      <inertia ixx="0.0000085" ixy="0" ixz="0"
+               iyy="0.0000085" iyz="0"
+               izz="0.000000253"/>
+    </inertial>
+  </link>
+
+  <!-- ═══════════════════  ros2_control  ══════════════════════════════ -->
+  <ros2_control name="arm_hand_system" type="system">
+    <hardware>
+      <plugin>gazebo_ros2_control/GazeboSystem</plugin>
+    </hardware>
+
+    <joint name="shoulder_pan_joint">
+      <command_interface name="position">
+        <param name="min">-3.14159</param>
+        <param name="max"> 3.14159</param>
+      </command_interface>
+      <state_interface name="position"/>
+      <state_interface name="velocity"/>
+    </joint>
+    <joint name="shoulder_tilt_joint">
+      <command_interface name="position">
+        <param name="min">-0.7854</param>
+        <param name="max"> 2.3562</param>
+      </command_interface>
+      <state_interface name="position"/>
+      <state_interface name="velocity"/>
+    </joint>
+    <joint name="elbow_flex_joint">
+      <command_interface name="position">
+        <param name="min">0.0</param>
+        <param name="max">2.9671</param>
+      </command_interface>
+      <state_interface name="position"/>
+      <state_interface name="velocity"/>
+    </joint>
+    <joint name="wrist_flex_joint">
+      <command_interface name="position">
+        <param name="min">-1.5708</param>
+        <param name="max"> 1.5708</param>
+      </command_interface>
+      <state_interface name="position"/>
+      <state_interface name="velocity"/>
+    </joint>
+    <joint name="wrist_rotate_joint">
+      <command_interface name="position">
+        <param name="min">-1.5708</param>
+        <param name="max"> 1.5708</param>
+      </command_interface>
+      <state_interface name="position"/>
+      <state_interface name="velocity"/>
+    </joint>
+
+    <joint name="index_mcp_joint">
+      <command_interface name="position"><param name="min">0.0</param><param name="max">1.5708</param></command_interface>
+      <state_interface name="position"/><state_interface name="velocity"/>
+    </joint>
+    <joint name="index_pip_joint">
+      <command_interface name="position"><param name="min">0.0</param><param name="max">1.5708</param></command_interface>
+      <state_interface name="position"/><state_interface name="velocity"/>
+    </joint>
+    <joint name="middle_mcp_joint">
+      <command_interface name="position"><param name="min">0.0</param><param name="max">1.5708</param></command_interface>
+      <state_interface name="position"/><state_interface name="velocity"/>
+    </joint>
+    <joint name="middle_pip_joint">
+      <command_interface name="position"><param name="min">0.0</param><param name="max">1.5708</param></command_interface>
+      <state_interface name="position"/><state_interface name="velocity"/>
+    </joint>
+    <joint name="ring_mcp_joint">
+      <command_interface name="position"><param name="min">0.0</param><param name="max">1.5708</param></command_interface>
+      <state_interface name="position"/><state_interface name="velocity"/>
+    </joint>
+    <joint name="ring_pip_joint">
+      <command_interface name="position"><param name="min">0.0</param><param name="max">1.5708</param></command_interface>
+      <state_interface name="position"/><state_interface name="velocity"/>
+    </joint>
+    <joint name="thumb_cmc_joint">
+      <command_interface name="position"><param name="min">-0.2</param><param name="max">1.2</param></command_interface>
+      <state_interface name="position"/><state_interface name="velocity"/>
+    </joint>
+    <joint name="thumb_mcp_joint">
+      <command_interface name="position"><param name="min">-0.3</param><param name="max">1.2</param></command_interface>
+      <state_interface name="position"/><state_interface name="velocity"/>
+    </joint>
+  </ros2_control>
+
+  <!-- gazebo_ros2_control plugin -->
+  <gazebo>
+    <plugin name="gazebo_ros2_control" filename="libgazebo_ros2_control.so">
+      <robot_sim_type>gazebo_ros2_control/GazeboSystem</robot_sim_type>
+    </plugin>
+  </gazebo>
+
+  <!-- ── Overhead perception camera ────────────────────────────────────── -->
+  <!-- Physical mounting link, placed above the workspace looking straight down.
+       rpy="0 1.5708 0" rotates the link so its +X axis points in world -Z
+       (downward), which is the viewing direction for Gazebo camera sensors. -->
+  <link name="camera_link">
+    <visual>
+      <geometry><box size="0.04 0.04 0.02"/></geometry>
+      <material name="dark_gray"><color rgba="0.1 0.1 0.1 1"/></material>
+    </visual>
+  </link>
+
+  <joint name="base_to_camera" type="fixed">
+    <parent link="arm_base"/>
+    <child link="camera_link"/>
+    <origin xyz="0.40 0.00 0.85" rpy="0 1.5708 0"/>
+  </joint>
+
+  <link name="camera_optical_link"/>
+
+  <joint name="camera_to_optical" type="fixed">
+    <parent link="camera_link"/>
+    <child link="camera_optical_link"/>
+    <origin xyz="0 0 0" rpy="-1.5708 0 -1.5708"/>
+  </joint>
+
+  <gazebo reference="camera_link">
+    <sensor name="overhead_camera" type="camera">
+      <always_on>true</always_on>
+      <update_rate>10</update_rate>
+      <camera name="overhead_camera">
+        <horizontal_fov>1.0472</horizontal_fov>
+        <image>
+          <width>320</width>
+          <height>240</height>
+          <format>R8G8B8</format>
+        </image>
+        <clip>
+          <near>0.05</near>
+          <far>3.0</far>
+        </clip>
+      </camera>
+      <plugin name="camera_plugin" filename="libgazebo_ros_camera.so">
+        <ros>
+          <namespace>/camera</namespace>
+        </ros>
+        <frame_name>camera_optical_link</frame_name>
+      </plugin>
+    </sensor>
+  </gazebo>
+
+</robot>

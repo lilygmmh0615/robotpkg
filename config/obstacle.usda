@@ -1,0 +1,77 @@
+#usda 1.0
+(
+    """
+    Isaac Sim USD for the static planning obstacle.
+    Converted from robotpkg/config/obstacle.sdf.
+
+    Properties (preserved from SDF):
+      Size  : 0.08 × 0.08 × 0.50 m  (narrow tall post)
+      Static: true  — no rigid-body API, only collision
+      Colour: blue (0.2, 0.2, 0.8)
+      Placed: between block (0.40, 0.00) and bin (0.00, 0.40)
+               default spawn at (0.28, 0.20, 0.00) — centre at z=0.25
+
+    SDF vs USD:
+      SDF <static>true</static> = no PhysicsRigidBodyAPI.
+      A prim with only PhysicsCollisionAPI (no RigidBodyAPI) is an
+      immovable collider in Isaac Sim/PhysX — identical behaviour.
+
+    Obstacle avoidance note:
+      In the Gazebo stack, this box was published to MoveIt's planning
+      scene so OMPL routed around it.  In Isaac Sim standalone mode the
+      obstacle is a physics collider that prevents the arm passing through
+      it.  For pre-planned avoidance use omni.isaac.motion_generation
+      (RMPflow / cuMotion), which reads USD collision geometry automatically.
+
+    Usage:
+        from omni.isaac.core.utils.stage import add_reference_to_stage
+        add_reference_to_stage(usd_path="obstacle.usda",
+                               prim_path="/World/obstacle")
+    """
+    defaultPrim = "obstacle"
+    upAxis = "Z"
+    metersPerUnit = 1.0
+)
+
+# Static obstacle: Xform with scale for non-uniform dimensions.
+# A unit cube (size=1.0) scaled to 0.08 × 0.08 × 0.50 m.
+def Xform "obstacle"
+{
+    # Place centre at z=0.25 (half of 0.50 m height) so the base sits at z=0.
+    double3 xformOp:translate = (0.0, 0.0, 0.25)
+    # Scale the unit cube to match SDF dimensions.
+    float3  xformOp:scale     = (0.08, 0.08, 0.50)
+    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+
+    # ── Visual + collision geometry ───────────────────────────────────────────
+    # Unit cube (size=1.0); parent scale yields 0.08 × 0.08 × 0.50 m.
+    def Cube "box" (
+        prepend apiSchemas = ["PhysicsCollisionAPI"]
+    )
+    {
+        double size = 1.0
+        bool   physics:collisionEnabled = true
+
+        rel material:binding = </obstacle/Looks/BlueMaterial>
+    }
+
+    # ── Materials ─────────────────────────────────────────────────────────────
+    def Scope "Looks"
+    {
+        def Material "BlueMaterial"
+        {
+            token outputs:surface.connect =
+                </obstacle/Looks/BlueMaterial/Shader.outputs:surface>
+
+            def Shader "Shader"
+            {
+                uniform token info:id        = "UsdPreviewSurface"
+                color3f inputs:diffuseColor  = (0.2, 0.2, 0.8)
+                color3f inputs:emissiveColor = (0.0, 0.0, 0.0)
+                float   inputs:roughness     = 0.8
+                float   inputs:metallic      = 0.0
+                token   outputs:surface
+            }
+        }
+    }
+}

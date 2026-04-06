@@ -1,0 +1,86 @@
+#usda 1.0
+(
+    """
+    Isaac Sim USD for the red pick-and-place block.
+    Converted from robotpkg/config/red_block.sdf.
+
+    Properties (preserved from SDF):
+      Size   : 0.10 × 0.10 × 0.10 m
+      Mass   : 0.5 kg
+      Inertia: Ixx=Iyy=Izz=0.000833 kg·m²  (solid-cube formula m*a²/6)
+      Colour : red  (0.9, 0.1, 0.1)
+      Friction: mu = 0.8
+
+    SDF collision note:
+      The SDF used a thin 1-cm base plate so MoveIt fingers could descend
+      through the block body while libgrasp_plugin created a physics joint.
+      In Isaac Sim, a UsdPhysics.FixedJoint handles the grasp, so full-cube
+      collision geometry is correct here.
+
+    Usage:
+        from omni.isaac.core.utils.stage import add_reference_to_stage
+        add_reference_to_stage(usd_path="red_block.usda",
+                               prim_path="/World/red_block")
+    """
+    defaultPrim = "red_block"
+    upAxis = "Z"
+    metersPerUnit = 1.0
+)
+
+# Root Xform holds rigid-body physics APIs (Isaac Sim convention).
+def Xform "red_block" (
+    prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
+)
+{
+    bool  physics:rigidBodyEnabled = true
+    bool  physics:kinematicEnabled = false
+
+    # Explicit mass + diagonal inertia tensor (solid cube, a=0.1 m).
+    float  physics:mass            = 0.5
+    float3 physics:diagonalInertia = (0.000833, 0.000833, 0.000833)
+    point3f physics:centerOfMass   = (0, 0, 0)
+
+    # ── Visual + collision geometry ───────────────────────────────────────────
+    # UsdGeom.Cube: 'size' is the full side length in metres.
+    def Cube "box" (
+        prepend apiSchemas = ["PhysicsCollisionAPI"]
+    )
+    {
+        double size = 0.1
+        bool   physics:collisionEnabled = true
+
+        rel material:binding         = </red_block/Looks/RedMaterial>
+        rel physics:material:binding = </red_block/Looks/BlockPhysicsMaterial>
+    }
+
+    # ── Materials ─────────────────────────────────────────────────────────────
+    def Scope "Looks"
+    {
+        # Physics material: friction matches SDF <mu>0.8</mu>
+        def Material "BlockPhysicsMaterial" (
+            prepend apiSchemas = ["PhysicsMaterialAPI"]
+        )
+        {
+            float physics:staticFriction  = 0.8
+            float physics:dynamicFriction = 0.8
+            float physics:restitution     = 0.1
+        }
+
+        # Visual material: red, matches SDF ambient/diffuse (0.9, 0.1, 0.1)
+        def Material "RedMaterial"
+        {
+            token outputs:surface.connect =
+                </red_block/Looks/RedMaterial/Shader.outputs:surface>
+
+            def Shader "Shader"
+            {
+                uniform token info:id        = "UsdPreviewSurface"
+                color3f inputs:diffuseColor  = (0.9, 0.1, 0.1)
+                color3f inputs:emissiveColor = (0.0, 0.0, 0.0)
+                float   inputs:roughness     = 0.7
+                float   inputs:metallic      = 0.0
+                token   outputs:surface
+            }
+        }
+    }
+}
