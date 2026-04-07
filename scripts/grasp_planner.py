@@ -31,7 +31,7 @@ Scoring weights
 """
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import List, Optional
 
 import numpy as np
@@ -44,21 +44,30 @@ HAND_LEN   = 0.19
 MAX_REACH  = L1 + L2 - 0.005
 MIN_REACH  = abs(L1 - L2) + 0.005
 
-BLOCK_SIZE = 0.03    # metres (cube side length)
+BLOCK_SIZE = 0.06    # metres (cube side length)
 _HOVER_Z   = 0.40    # hover height above the table surface
-_GRASP_DZ  = 0.02    # clearance above block top at grasp contact
+_GRASP_DZ  = -0.03   # palm descends to block centre height for power grasp.
+
+# Finger configurations — joint order must match HAND_JOINT_NAMES in pick_place_isaac.py:
+# [index_mcp, index_pip, middle_mcp, middle_pip, ring_mcp, ring_pip, thumb_cmc, thumb_mcp]
+_FINGERS_OPEN     = [0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.9,  0.0]
+# ^ fully open, thumb folded up so it clears the block during descent
+_FINGERS_SURROUND = [0.40, 0.50, 0.40, 0.50, 0.40, 0.50, 1.30, 0.30]
+# ^ cage pose: fingers partially curled, thumb in opposition
 
 
 # ── Data type ────────────────────────────────────────────────────────────────
 
 @dataclass
 class GraspCandidate:
-    label:      str
-    grasp_pos:  tuple          # (x, y, z) palm position at grasp
-    hover_pos:  tuple          # (x, y, z) pre-grasp hover position
-    wrist_rot:  float          # wrist_rotate_joint (rad)
-    arm_joints: Optional[list] = None   # IK solution; None = unreachable
-    score:      float = 0.0
+    label:             str
+    grasp_pos:         tuple          # (x, y, z) palm position at grasp
+    hover_pos:         tuple          # (x, y, z) pre-grasp hover position
+    wrist_rot:         float          # wrist_rotate_joint (rad)
+    arm_joints:        Optional[list] = None   # IK solution; None = unreachable
+    pre_grasp_fingers: Optional[list] = None   # finger pose during descent (wide open)
+    grasp_fingers:     Optional[list] = None   # finger pose to surround block before closing
+    score:             float = 0.0
 
 
 # ── Analytic IK (duplicated here so this module is self-contained) ───────────
@@ -163,16 +172,18 @@ def generate_candidates(
     candidates  = []
 
     # ── Top-down family ───────────────────────────────────────────────────
-    for wrist_deg in (0, 45, 90, 135):
+    for wrist_deg in (0,):
         wr    = math.radians(wrist_deg)
         gpos  = (bx, by, block_top + _GRASP_DZ)
         hpos  = (bx, by, _HOVER_Z)
         candidates.append(GraspCandidate(
-            label      = f"top_down_{wrist_deg}",
-            grasp_pos  = gpos,
-            hover_pos  = hpos,
-            wrist_rot  = wr,
-            arm_joints = _solve_arm(*gpos),
+            label             = f"top_down_{wrist_deg}",
+            grasp_pos         = gpos,
+            hover_pos         = hpos,
+            wrist_rot         = wr,
+            arm_joints        = _solve_arm(*gpos),
+            pre_grasp_fingers = list(_FINGERS_OPEN),
+            grasp_fingers     = list(_FINGERS_SURROUND),
         ))
 
     # ── Side-approach family (horizontal) ────────────────────────────────
@@ -199,11 +210,13 @@ def generate_candidates(
          -math.pi / 2),
     ):
         candidates.append(GraspCandidate(
-            label      = f"side_{label}",
-            grasp_pos  = gpos,
-            hover_pos  = hpos,
-            wrist_rot  = wr,
-            arm_joints = _solve_arm(*gpos),
+            label             = f"side_{label}",
+            grasp_pos         = gpos,
+            hover_pos         = hpos,
+            wrist_rot         = wr,
+            arm_joints        = _solve_arm(*gpos),
+            pre_grasp_fingers = list(_FINGERS_OPEN),
+            grasp_fingers     = list(_FINGERS_SURROUND),
         ))
 
     return candidates
@@ -232,7 +245,7 @@ def score_candidates(
         score = 0.0
 
         if c.label.startswith("top_down"):
-            score += 3.0
+            score += 10.0
 
         clr    = _approach_clearance(c.hover_pos, c.grasp_pos,
                                      obstacle_pos, obstacle_half)

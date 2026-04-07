@@ -64,7 +64,7 @@ parser.add_argument("--urdf",        default="robotpkg/arm_hand.urdf",
 # World layout — same defaults as the ROS2 launch file
 parser.add_argument("--block_x",    type=float, default=0.40)
 parser.add_argument("--block_y",    type=float, default=0.00)
-parser.add_argument("--block_z",    type=float, default=0.015)  # centre of 3 cm block on ground
+parser.add_argument("--block_z",    type=float, default=0.030)  # centre of 6 cm block on ground
 parser.add_argument("--bin_x",      type=float, default=0.00)
 parser.add_argument("--bin_y",      type=float, default=0.40)
 parser.add_argument("--bin_z",      type=float, default=0.00)
@@ -157,10 +157,17 @@ ALL_JOINT_NAMES = ARM_JOINT_NAMES + HAND_JOINT_NAMES
 # Finger position presets (rad) — used by _grip() to drive the 8 hand joints.
 # Joint order: [index_mcp, index_pip, middle_mcp, middle_pip,
 #               ring_mcp,  ring_pip,  thumb_cmc,  thumb_mcp]
-GRIPPER_OPEN      = [0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0]
+GRIPPER_OPEN      = [0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.9,  0.0]
+# ^ thumb_cmc=0.9 folds the thumb back toward the palm (pointing up) so it
+#   stays clear of the block during descent. Fingers remain fully open.
 GRIPPER_PRE_GRASP = [0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.9,  0.0]
-# ^ Identical to OPEN except thumb_cmc=0.9 folds the thumb back along the
-#   palm so it cannot clip the block during the top-down descent.
+GRIPPER_SURROUND  = [0.40, 0.50, 0.40, 0.50, 0.40, 0.50, 1.30, 0.30]
+# ^ Fingers partially flexed (~23° MCP, ~29° PIP) to form a cage that
+#   descends around the outside of the block.  thumb_cmc=1.30 fully abducts
+#   the thumb to the side so it opposes the three fingers across the block
+#   (rather than pointing downward).  Applied after wrist rotation so the
+#   opposition direction is correct in world space.
+#   Closing from this pose produces an enveloping power grasp.
 GRIPPER_CLOSED    = [1.35, 1.15, 1.35, 1.15, 1.22, 1.03, 0.90, 1.10]
 
 # Home arm pose
@@ -168,8 +175,8 @@ ARM_HOME = [0.0, 0.70, 1.30, 0.0, 0.0]
 
 # Waypoint offsets (metres)
 _HOVER_Z  = 0.40
-_GRASP_DZ = 0.02   # palm clearance above block top at grasp contact.
-                   # Block centre ends up ~4 cm below the palm face — mid-finger height.
+_GRASP_DZ = -0.03  # palm descends 3 cm below block top (block centre height)
+                   # so fingers reach alongside the block for a power grasp.
 _LIFT_Z   = 0.55
 _DROP_DZ  = 0.17
 
@@ -473,10 +480,15 @@ def _step_n(world: World, n: int) -> None:
 
 
 def _arm_to(world: World, robot: Articulation,
-            arm_indices: np.ndarray, waypoint: tuple, label: str):
-    """Smoothly interpolate arm joints to the IK solution over _ARM_MOVE_STEPS frames."""
+            arm_indices: np.ndarray, waypoint: tuple, label: str,
+            arm_target: list = None):
+    """Smoothly interpolate arm joints over _ARM_MOVE_STEPS frames.
+
+    If arm_target is provided it is used directly instead of solving IK,
+    allowing callers to override specific joints (e.g. wrist_flex for palm-down).
+    """
     print(f"[arm ] {label} → {waypoint}")
-    targets = np.array(_solve_arm(*waypoint), dtype=float)
+    targets = np.array(arm_target if arm_target is not None else _solve_arm(*waypoint), dtype=float)
     start   = robot.get_joint_positions()[arm_indices].copy()
     full    = robot.get_joint_positions().copy()
 
@@ -600,27 +612,22 @@ def _arm_to_rmpflow_cartesian(
     target_pos:          tuple,
     arm_indices:         np.ndarray,
     label:               str,
+    target_orient:       "np.ndarray | None" = None,
     max_steps:           int   = _RMPFLOW_MAX_STEPS,
-    vel_tol:             float = 5e-4,   # rad/frame — "joints stopped moving"
-    settle_frames:       int   = 5,      # consecutive frames below vel_tol to confirm
+    vel_tol:             float = 5e-4,
+    settle_frames:       int   = 5,
 ) -> None:
     """Move the end-effector to target_pos using RMPflow (obstacle-aware).
 
-    Uses a position-only Cartesian target (no orientation constraint) so that
-    RMPflow is free to choose the best joint configuration while reactively
-    avoiding registered obstacles.
-
-    Convergence is detected when all arm joint position changes drop below
-    vel_tol for settle_frames consecutive frames, or max_steps is reached.
-
-    This mirrors the MotionPolicyController.forward() pattern shown in
-    isaacsim.robot.manipulators.examples/.../rmpflow_controller.py but uses
-    the lower-level API that is already established in _arm_home_rmpflow().
+    target_orient: optional quaternion (w,x,y,z) for the end-effector orientation.
+    When None, RMPflow uses position-only and picks the best joint config freely.
+    When provided, RMPflow enforces both position and orientation simultaneously —
+    this is the correct way to control palm facing direction.
     """
     print(f"[rmp ] {label} → {target_pos}")
     t_pos   = np.array(target_pos, dtype=np.float64)
-    # Position-only target; orientation=None lets RMPflow pick the best config.
-    rmpflow.set_end_effector_target(t_pos, None)
+    t_quat  = np.array(target_orient, dtype=np.float64) if target_orient is not None else None
+    rmpflow.set_end_effector_target(t_pos, t_quat)
 
     prev_q      = robot.get_joint_positions()
     settled     = 0
@@ -670,8 +677,12 @@ def run_sequence(world: World, robot: Articulation,
     print(f"  Bin       : {wp['bin_pos']}")
     print(f"  Grasp plan: {grasp.label}  wrist_rot={math.degrees(grasp.wrist_rot):.0f}°\n")
 
-    # 1 ── open hand ───────────────────────────────────────────────────────────
-    _grip(world, robot, hand_idx, GRIPPER_OPEN, "Opening fingers")
+    # 1 ── open hand (pre_grasp_fingers from planner, fallback to GRIPPER_OPEN)
+    pre_fingers  = grasp.pre_grasp_fingers or GRIPPER_OPEN
+    wrap_fingers = grasp.grasp_fingers     or GRIPPER_SURROUND
+    print(f"[grasp] approach   : {grasp.label}")
+    print(f"[grasp] pre_fingers: {pre_fingers}")
+    _grip(world, robot, hand_idx, pre_fingers, "Opening fingers")
 
     # 2 ── hover above block (RMPflow — obstacle-aware) ────────────────────────
     _arm_to_rmpflow_cartesian(
@@ -679,27 +690,32 @@ def run_sequence(world: World, robot: Articulation,
         grasp.hover_pos, arm_idx, "Approaching hover (RMPflow)",
     )
 
-    # 2b ── pre-grasp finger pose: fingers open, thumb tucked away from block
-    # GRIPPER_PRE_GRASP sets thumb_cmc=0.9 to fold the thumb along the palm so
-    # it cannot clip the block side during the top-down descent.
-    _grip(world, robot, hand_idx, GRIPPER_PRE_GRASP, "Pre-grasp pose (thumb tucked)")
+    # 3 ── descend with RMPflow + palm-face-down orientation.
+    # Quaternion (w,x,y,z): palm face (−Y) → world −Z, fingers (+Z) → world +X rotated by pan.
+    pan   = grasp.arm_joints[0]
+    c, s  = math.cos(pan / 2), math.sin(pan / 2)
+    w2, x2, y2, z2 = 0.5, 0.5, 0.5, 0.5          # base quat for pan=0
+    w1, x1, y1, z1 = c, 0.0, 0.0, s               # Rz(pan) quaternion
+    palm_down_quat = np.array([
+        w1*w2 - x1*x2 - y1*y2 - z1*z2,
+        w1*x2 + x1*w2 + y1*z2 - z1*y2,
+        w1*y2 - x1*z2 + y1*w2 + z1*x2,
+        w1*z2 + x1*y2 - y1*x2 + z1*w2,
+    ])
+    _arm_to_rmpflow_cartesian(
+        world, robot, rmpflow, articulation_policy,
+        grasp.grasp_pos, arm_idx, "Descending (palm down, RMPflow)",
+        target_orient=palm_down_quat,
+        max_steps=800,
+    )
 
-    # 2c ── apply planned wrist rotation so palm face points toward the block
-    print(f"[arm ] Setting wrist_rot={math.degrees(grasp.wrist_rot):.0f}°")
-    full = robot.get_joint_positions().copy()
-    wrist_rot_idx = robot.dof_names.index('wrist_rotate_joint')
-    full[wrist_rot_idx] = grasp.wrist_rot
-    robot.set_joint_positions(full)
-    for _ in range(30):
-        world.step(render=True)
+    # 3b ── wait for physics to settle before wrapping fingers
+    _step_n(world, _PAUSE_STEPS)
 
-    # 3 ── descend to grasp position with fingers open (GRIPPER_PRE_GRASP)
-    # The 3 cm block is narrower than the finger spread, so fingers pass cleanly
-    # alongside it.  The palm stops with the block centre at roughly mid-finger
-    # height (_GRASP_DZ = 2 cm above block top → block centre ~4 cm below palm).
-    _arm_to(world, robot, arm_idx, grasp.grasp_pos, "Descending — block entering hand")
+    # 3c ── surround: fingers curl around the block, thumb opposes
+    _grip(world, robot, hand_idx, wrap_fingers, "Surrounding block")
 
-    # 4 ── close fingers: block is now inside the hand, fingers wrap around it
+    # 4 ── close fingers onto the block
     _grip(world, robot, hand_idx, GRIPPER_CLOSED, "Closing fingers on block")
     # Let PhysX build contact / friction forces before lifting.
     _step_n(world, _PAUSE_STEPS)
@@ -766,7 +782,7 @@ def main():
             prim_path  = BLOCK_PRIM_PATH,
             name       = "red_block",
             position   = np.array([args_cli.block_x, args_cli.block_y, args_cli.block_z]),
-            scale      = np.array([0.03, 0.03, 0.03]),   # 3 cm cube — fits inside open hand
+            scale      = np.array([0.06, 0.06, 0.06]),   # 6 cm cube
             color      = np.array([0.9, 0.1, 0.1]),
             mass       = 0.05,  # 50 g — easy for fingers to hold against gravity
         )

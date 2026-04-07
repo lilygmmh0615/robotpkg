@@ -128,7 +128,7 @@
     <child link="wrist_link"/>
     <origin xyz="0 0 0.22" rpy="0 0 0"/>
     <axis xyz="0 1 0"/>
-    <limit lower="-1.5708" upper="1.5708" effort="50" velocity="2.5"/>
+    <limit lower="-2.5" upper="1.5708" effort="50" velocity="2.5"/>
     <dynamics damping="0.3" friction="0.05"/>
   </joint>
 
