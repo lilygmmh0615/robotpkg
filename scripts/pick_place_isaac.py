@@ -64,7 +64,7 @@ parser.add_argument("--urdf",        default="robotpkg/arm_hand.urdf",
 # World layout — same defaults as the ROS2 launch file
 parser.add_argument("--block_x",    type=float, default=0.40)
 parser.add_argument("--block_y",    type=float, default=0.00)
-parser.add_argument("--block_z",    type=float, default=0.030)  # centre of 6 cm block on ground
+parser.add_argument("--block_z",    type=float, default=0.300)  # centre of block (elevated for testing)
 parser.add_argument("--bin_x",      type=float, default=0.00)
 parser.add_argument("--bin_y",      type=float, default=0.40)
 parser.add_argument("--bin_z",      type=float, default=0.00)
@@ -85,13 +85,14 @@ import math
 import time
 
 import numpy as np
-from pxr import Gf, Sdf, UsdGeom, UsdPhysics, UsdShade
+from pxr import Gf, PhysxSchema, Sdf, UsdGeom, UsdPhysics, UsdShade
 
 import omni.kit.commands
 import omni.usd
 from isaacsim.core.api import World
 from isaacsim.core.prims import SingleArticulation as Articulation
 from isaacsim.core.api.objects.cuboid import DynamicCuboid, FixedCuboid
+from isaacsim.core.api.objects.cylinder import DynamicCylinder
 from isaacsim.core.utils.prims import get_prim_at_path, is_prim_path_valid
 from isaacsim.core.utils.stage import add_reference_to_stage
 from isaacsim.core.utils.nucleus import get_assets_root_path
@@ -157,26 +158,22 @@ ALL_JOINT_NAMES = ARM_JOINT_NAMES + HAND_JOINT_NAMES
 # Finger position presets (rad) — used by _grip() to drive the 8 hand joints.
 # Joint order: [index_mcp, index_pip, middle_mcp, middle_pip,
 #               ring_mcp,  ring_pip,  thumb_cmc,  thumb_mcp]
-GRIPPER_OPEN      = [0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.9,  0.0]
-# ^ thumb_cmc=0.9 folds the thumb back toward the palm (pointing up) so it
-#   stays clear of the block during descent. Fingers remain fully open.
-GRIPPER_PRE_GRASP = [0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.9,  0.0]
-GRIPPER_SURROUND  = [0.40, 0.50, 0.40, 0.50, 0.40, 0.50, 1.30, 0.30]
-# ^ Fingers partially flexed (~23° MCP, ~29° PIP) to form a cage that
-#   descends around the outside of the block.  thumb_cmc=1.30 fully abducts
-#   the thumb to the side so it opposes the three fingers across the block
-#   (rather than pointing downward).  Applied after wrist rotation so the
-#   opposition direction is correct in world space.
-#   Closing from this pose produces an enveloping power grasp.
-GRIPPER_CLOSED    = [1.35, 1.15, 1.35, 1.15, 1.22, 1.03, 0.90, 1.10]
+GRIPPER_OPEN      = [0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0]
+# ^ All joints fully open including thumb (CMC neutral, MCP neutral).
+GRIPPER_PRE_GRASP = [0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0]
+GRIPPER_SURROUND  = [0.40, 0.50, 0.40, 0.50, 0.40, 0.50, 0.0,  1.50]
+# ^ Fingers form a loose cage; thumb_mcp=1.50 pre-braces the block before
+#   the fingers start squeezing (prevents the block being knocked away).
+GRIPPER_CLOSED    = [1.35, 1.15, 1.35, 1.15, 1.35, 1.15, 0.0,  1.57]
+# ^ All three fingers equal (1.35/1.15); thumb fully flexed (mcp=1.57).
 
 # Home arm pose
 ARM_HOME = [0.0, 0.70, 1.30, 0.0, 0.0]
 
 # Waypoint offsets (metres)
 _HOVER_Z  = 0.40
-_GRASP_DZ = -0.03  # palm descends 3 cm below block top (block centre height)
-                   # so fingers reach alongside the block for a power grasp.
+_GRASP_DZ = 0.0    # palm descends to block top surface; gripper then closes
+                   # and fingers curl downward to grip the sides.
 _LIFT_Z   = 0.55
 _DROP_DZ  = 0.17
 
@@ -419,24 +416,22 @@ def _find_link_path(stage, robot_prim_path: str, link_name: str) -> str:
     )
 
 
-# ── Block physics material (high friction, no bounce) ─────────────────────────
+# ── Block physics material (rigid: high friction, no bounce) ──────────────────
 
 def _apply_block_physics_material(stage) -> None:
-    """Create a high-friction / zero-restitution physics material and bind it to
-    the red block so it resists sliding when the fingers press against it.
+    """Rigid high-friction material for the block.
 
-    UsdPhysics.MaterialAPI attributes:
-        staticFriction  — coefficient of static friction
-        dynamicFriction — coefficient of kinetic friction
-        restitution     — coefficient of restitution (0 = no bounce)
+    Compliant contact removed — it replaced PhysX's hard collision wall with
+    a spring that allowed penetration by design, making tunnelling worse even
+    with CCD enabled.  Rigid contact gives an immediate hard stop.
     """
     mat_path = "/World/BlockPhysicsMat"
     mat_prim = stage.DefinePrim(mat_path, "Material")
 
     phys_mat = UsdPhysics.MaterialAPI.Apply(mat_prim)
-    phys_mat.CreateStaticFrictionAttr().Set(0.9)
+    phys_mat.CreateStaticFrictionAttr().Set(1.0)
     phys_mat.CreateDynamicFrictionAttr().Set(0.9)
-    phys_mat.CreateRestitutionAttr().Set(0.0)   # no bouncing
+    phys_mat.CreateRestitutionAttr().Set(0.0)   # no bounce
 
     block_prim = stage.GetPrimAtPath(BLOCK_PRIM_PATH)
     if block_prim.IsValid():
@@ -446,9 +441,79 @@ def _apply_block_physics_material(stage) -> None:
             bindingStrength=UsdShade.Tokens.weakerThanDescendants,
             materialPurpose="physics",
         )
-        print("[block] High-friction physics material applied.")
+        print("[block] Rigid high-friction material applied.")
     else:
         print(f"[warn] Block prim not found at {BLOCK_PRIM_PATH} — material skipped.")
+
+
+# ── Block CCD + contact offset ───────────────────────────────────────────────
+
+def _enable_block_ccd(stage) -> None:
+    """Enable Continuous Collision Detection and widen the contact envelope
+    on the red block so it cannot tunnel through finger geometry.
+
+    Why tunneling happens
+    ─────────────────────
+    PhysX discrete collision detection checks for overlap only at the start
+    of each timestep.  A small, light block that accelerates quickly (e.g.
+    when a finger pushes it) can travel further than its own diameter in one
+    1/60 s frame and end up on the other side of a finger link — the solver
+    never sees the penetration.
+
+    CCD fixes this by sweeping the block's trajectory between frames and
+    detecting any surface it crosses mid-step.
+
+    contactOffset widens the "halo" around the block's collision shape.
+    A larger halo means PhysX generates contact pairs earlier, before actual
+    overlap, giving the solver more time to build restoring forces.
+    """
+    block_prim = stage.GetPrimAtPath(BLOCK_PRIM_PATH)
+    if not block_prim.IsValid():
+        print(f"[warn ] Block prim not found — CCD skipped.")
+        return
+
+    # Enable CCD on the rigid body
+    rb_api = PhysxSchema.PhysxRigidBodyAPI.Apply(block_prim)
+    rb_api.CreateEnableCCDAttr().Set(True)
+
+    # Widen contact offset so contacts are generated before overlap occurs.
+    # 4 mm halo on a 3 cm cube gives the solver early warning.
+    col_api = PhysxSchema.PhysxCollisionAPI.Apply(block_prim)
+    col_api.CreateContactOffsetAttr().Set(0.004)   # metres
+    col_api.CreateRestOffsetAttr().Set(0.001)       # metres
+
+    print("[block] CCD enabled, contactOffset=4 mm.")
+
+
+# ── Hand joint drive softening ────────────────────────────────────────────────
+
+def _soften_hand_drives(stage) -> None:
+    """Lower the position-drive stiffness on the 8 hand joints after URDF import.
+
+    The URDF importer stamps all joints with default_drive_strength = 1e4 Nm/rad,
+    which is correct for the arm (needed for precise IK tracking) but far too
+    stiff for the fingers.  At 1e4 Nm/rad the finger actuators overpower the
+    block's contact spring and tunnel straight through it.
+
+    Reducing the hand drives to 100 Nm/rad means a 0.05 rad position error
+    produces ~5 Nm of torque → ~100 N at the fingertip.  The block's contact
+    spring (10 000 N/m) then deflects ~1 cm under that load — visibly compliant
+    without full interpenetration.
+
+    This must be called after world.reset() so the joint prims are finalised.
+    """
+    hand_joint_set = set(HAND_JOINT_NAMES)
+    found = []
+    for prim in stage.Traverse():
+        if prim.GetName() in hand_joint_set:
+            drive = UsdPhysics.DriveAPI.Apply(prim, "angular")
+            drive.CreateStiffnessAttr().Set(500.0)   # Nm/rad — firm grip, still yields slightly
+            drive.CreateDampingAttr().Set(50.0)      # Nm·s/rad
+            found.append(prim.GetName())
+    if found:
+        print(f"[hand ] Softened drives on: {sorted(found)}")
+    else:
+        print("[warn ] No hand joint prims found in stage — drive softening skipped.")
 
 
 # ── Block colour helper (replaces RViz marker colour changes) ─────────────────
@@ -469,8 +534,10 @@ def _set_block_color(stage, rgb: tuple):
 
 _JOINT_TOL      = 0.015  # rad — "close enough" threshold
 _ARM_MOVE_STEPS = 120    # sim steps to interpolate each arm waypoint (~2 s at 60 Hz)
-_GRIP_STEPS     = 60     # sim steps to open/close fingers (~1 s)
-_PAUSE_STEPS    = 60     # sim steps to pause at key moments (~1 s)
+_GRIP_STEPS     = 180    # sim steps to open/close fingers (~3 s at 60 Hz)
+                         # Slower closure keeps fingertip velocity low at first
+                         # contact so the block isn't knocked away by the impulse.
+_PAUSE_STEPS    = 90     # sim steps to pause at key moments (~1.5 s)
 
 
 def _step_n(world: World, n: int) -> None:
@@ -615,7 +682,8 @@ def _arm_to_rmpflow_cartesian(
     target_orient:       "np.ndarray | None" = None,
     max_steps:           int   = _RMPFLOW_MAX_STEPS,
     vel_tol:             float = 5e-4,
-    settle_frames:       int   = 5,
+    settle_frames:       int   = 15,
+    min_steps:           int   = 150,
 ) -> None:
     """Move the end-effector to target_pos using RMPflow (obstacle-aware).
 
@@ -623,6 +691,11 @@ def _arm_to_rmpflow_cartesian(
     When None, RMPflow uses position-only and picks the best joint config freely.
     When provided, RMPflow enforces both position and orientation simultaneously —
     this is the correct way to control palm facing direction.
+
+    min_steps: convergence checking is suppressed for this many steps so the arm
+    has time to start moving before the velocity-settle check can fire.  The
+    old hardcoded threshold (step > 20) fired while the arm was still static at
+    the home pose, causing a false-converged exit after ~26 steps.
     """
     print(f"[rmp ] {label} → {target_pos}")
     t_pos   = np.array(target_pos, dtype=np.float64)
@@ -638,7 +711,7 @@ def _arm_to_rmpflow_cartesian(
         world.step(render=True)
 
         cur_q = robot.get_joint_positions()
-        if cur_q is not None and prev_q is not None and step > 20:
+        if cur_q is not None and prev_q is not None and step >= min_steps:
             delta = np.max(np.abs(cur_q[arm_indices] - prev_q[arm_indices]))
             if delta < vel_tol:
                 settled += 1
@@ -657,9 +730,10 @@ def _arm_to_rmpflow_cartesian(
 def run_sequence(world: World, robot: Articulation,
                  rmpflow: RmpFlow, articulation_policy: ArticulationMotionPolicy,
                  stage, block_pos: tuple, bin_pos: tuple, obstacle_pos: tuple):
-    """Execute the 9-step pick-and-place sequence.
+    """Execute the pick-and-place sequence.
 
-    Steps 2 and 6 use RMPflow Cartesian tracking for obstacle-aware motion.
+    Steps 2 (descent) and 6 use RMPflow Cartesian tracking for obstacle-aware motion.
+    The pre-grasp hover above the block is skipped; the arm descends directly.
     The grasp planner selects the best approach direction and wrist angle.
     Grasping is performed by closing the finger joints against the block (PhysX).
     """
@@ -684,36 +758,28 @@ def run_sequence(world: World, robot: Articulation,
     print(f"[grasp] pre_fingers: {pre_fingers}")
     _grip(world, robot, hand_idx, pre_fingers, "Opening fingers")
 
-    # 2 ── hover above block (RMPflow — obstacle-aware) ────────────────────────
-    _arm_to_rmpflow_cartesian(
-        world, robot, rmpflow, articulation_policy,
-        grasp.hover_pos, arm_idx, "Approaching hover (RMPflow)",
-    )
-
-    # 3 ── descend with RMPflow + palm-face-down orientation.
-    # Quaternion (w,x,y,z): palm face (−Y) → world −Z, fingers (+Z) → world +X rotated by pan.
-    pan   = grasp.arm_joints[0]
-    c, s  = math.cos(pan / 2), math.sin(pan / 2)
-    w2, x2, y2, z2 = 0.5, 0.5, 0.5, 0.5          # base quat for pan=0
-    w1, x1, y1, z1 = c, 0.0, 0.0, s               # Rz(pan) quaternion
-    palm_down_quat = np.array([
-        w1*w2 - x1*x2 - y1*y2 - z1*z2,
-        w1*x2 + x1*w2 + y1*z2 - z1*y2,
-        w1*y2 - x1*z2 + y1*w2 + z1*x2,
-        w1*z2 + x1*y2 - y1*x2 + z1*w2,
-    ])
-    _arm_to_rmpflow_cartesian(
-        world, robot, rmpflow, articulation_policy,
-        grasp.grasp_pos, arm_idx, "Descending (palm down, RMPflow)",
-        target_orient=palm_down_quat,
-        max_steps=800,
-    )
+    # 2 ── Descent via analytic IK.
+    # RMPflow Cartesian control repeatedly drove wrist_flex to the wrong sign
+    # (+1.56 instead of −1.41), stalling the arm far above the target regardless
+    # of step budget, gain tuning, or cspace hints.  The descent is a straight
+    # Cartesian move with no obstacles on the path — exactly the case analytic
+    # IK handles deterministically.  RMPflow is reserved for step 6 (carry to
+    # bin) where reactive obstacle avoidance is actually needed.
+    #
+    # grasp.arm_joints already has wrist_rot baked in (index 4) by the planner,
+    # so we pass it as arm_target to avoid re-solving IK (which hardcodes
+    # wrist_rot=0° and causes the karate-chop orientation).
+    _arm_to(world, robot, arm_idx, grasp.grasp_pos, "Descending to grasp (analytic IK)",
+            arm_target=grasp.arm_joints)
 
     # 3b ── wait for physics to settle before wrapping fingers
     _step_n(world, _PAUSE_STEPS)
 
     # 3c ── surround: fingers curl around the block, thumb opposes
     _grip(world, robot, hand_idx, wrap_fingers, "Surrounding block")
+    # Let all contacts establish before the final squeeze — prevents the
+    # fast-closing fingers from hitting the block and knocking it away.
+    _step_n(world, _PAUSE_STEPS * 2)
 
     # 4 ── close fingers onto the block
     _grip(world, robot, hand_idx, GRIPPER_CLOSED, "Closing fingers on block")
@@ -774,20 +840,35 @@ def main():
     robot = world.scene.add(
         Articulation(prim_path=robot_prim_path, name="arm_hand"))
 
+    # ── Table under the block (static support surface) ───────────────────────
+    _CUBE_HALF = 0.025                               # half of 5 cm cube
+    block_bottom   = args_cli.block_z - _CUBE_HALF
+    table_height   = max(block_bottom, 0.01)         # must be > 0
+    table_centre_z = table_height / 2.0
+    if block_bottom > 0.005:                         # only add table if block is elevated
+        world.scene.add(
+            FixedCuboid(
+                prim_path = "/World/block_table",
+                name      = "block_table",
+                position  = np.array([args_cli.block_x, args_cli.block_y, table_centre_z]),
+                scale     = np.array([0.30, 0.30, table_height]),
+                color     = np.array([0.6, 0.5, 0.3]),
+            )
+        )
+
     # ── Red block (dynamic rigid body) ────────────────────────────────────────
-    # The USD file (red_block.usda) can also be used via add_reference_to_stage.
-    # Using DynamicCuboid here keeps the script self-contained.
     block = world.scene.add(
         DynamicCuboid(
             prim_path  = BLOCK_PRIM_PATH,
             name       = "red_block",
             position   = np.array([args_cli.block_x, args_cli.block_y, args_cli.block_z]),
-            scale      = np.array([0.06, 0.06, 0.06]),   # 6 cm cube
+            scale      = np.array([0.05, 0.05, 0.05]),   # 5 cm cube
             color      = np.array([0.9, 0.1, 0.1]),
-            mass       = 0.05,  # 50 g — easy for fingers to hold against gravity
+            mass       = 0.02,
         )
     )
-    _apply_block_physics_material(stage)   # high friction, zero restitution
+    _apply_block_physics_material(stage)   # sponge material
+    _enable_block_ccd(stage)               # prevent tunnelling through fingers
 
     # ── Obstacle (static collider) ────────────────────────────────────────────
     # SDF <static>true</static> → FixedCuboid (no RigidBodyAPI → immovable).
@@ -826,6 +907,10 @@ def main():
     # Step a few frames so PhysX settles and the articulation initialises.
     for _ in range(60):
         world.step(render=True)
+
+    # Lower hand joint drives so fingers yield to block contact instead of
+    # tunnelling through.  Must run after reset() + warm-up so joint prims exist.
+    _soften_hand_drives(stage)
 
     # ── RMPflow (Isaac cuMotion) — obstacle-aware arm planning ────────────────
     # Retrieve the FixedCuboid scene object so RMPflow can track its pose.

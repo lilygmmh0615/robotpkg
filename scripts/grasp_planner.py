@@ -44,16 +44,23 @@ HAND_LEN   = 0.19
 MAX_REACH  = L1 + L2 - 0.005
 MIN_REACH  = abs(L1 - L2) + 0.005
 
-BLOCK_SIZE = 0.06    # metres (cube side length)
+BLOCK_SIZE = 0.05    # metres (cube side length)
 _HOVER_Z   = 0.40    # hover height above the table surface
-_GRASP_DZ  = -0.03   # palm descends to block centre height for power grasp.
+_GRASP_DZ  = 0.0     # palm descends to block top surface; gripper then closes
+                     # and fingers curl downward to grip the sides.
 
 # Finger configurations — joint order must match HAND_JOINT_NAMES in pick_place_isaac.py:
 # [index_mcp, index_pip, middle_mcp, middle_pip, ring_mcp, ring_pip, thumb_cmc, thumb_mcp]
-_FINGERS_OPEN     = [0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.9,  0.0]
-# ^ fully open, thumb folded up so it clears the block during descent
-_FINGERS_SURROUND = [0.40, 0.50, 0.40, 0.50, 0.40, 0.50, 1.30, 0.30]
-# ^ cage pose: fingers partially curled, thumb in opposition
+_FINGERS_OPEN     = [0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0]
+# ^ fully open, thumb CMC neutral
+_FINGERS_SURROUND = [0.40, 0.50, 0.40, 0.50, 0.40, 0.50, 0.0,  1.50]
+# ^ generic cage pose
+
+# Clipper-specific presets: wrist_rot=0 puts the three fingers along the
+# approach axis (+X face of block).  thumb_cmc=-1.0 rotates the thumb to
+# the OPPOSITE face (-X) so fingers and thumb pinch the block from two sides.
+_FINGERS_CLIPPER_SURROUND = [0.40, 0.50, 0.40, 0.50, 0.40, 0.50, -1.0, 1.20]
+_FINGERS_CLIPPER_CLOSED   = [1.35, 1.15, 1.35, 1.15, 1.35, 1.15, -1.0, 1.57]
 
 
 # ── Data type ────────────────────────────────────────────────────────────────
@@ -171,17 +178,45 @@ def generate_candidates(
     block_top   = bz + BLOCK_SIZE / 2
     candidates  = []
 
+    # ── Clipper candidate (highest priority) ─────────────────────────────
+    # wrist_rot=0: fingers align with the arm approach axis (+X for a block
+    # in front of the robot).  thumb_cmc=-1.0 rotates the thumb to the
+    # OPPOSITE face so the hand pinches like a clip rather than wrapping.
+    # Scored at +20 so it always beats the generic top-down candidates.
+    clip_ik = _solve_arm(bx, by, block_top + _GRASP_DZ)
+    if clip_ik is not None:
+        clip_ik    = list(clip_ik)
+        clip_ik[4] = 0.0
+    candidates.append(GraspCandidate(
+        label             = "clipper",
+        grasp_pos         = (bx, by, block_top + _GRASP_DZ),
+        hover_pos         = (bx, by, _HOVER_Z),
+        wrist_rot         = 0.0,
+        arm_joints        = clip_ik,
+        pre_grasp_fingers = list(_FINGERS_OPEN),
+        grasp_fingers     = list(_FINGERS_CLIPPER_SURROUND),
+    ))
+
     # ── Top-down family ───────────────────────────────────────────────────
-    for wrist_deg in (0,):
+    # Try four wrist orientations so the scorer can pick the one that keeps
+    # fingers spanning across the block (power grasp) rather than along the
+    # approach axis (karate chop).  The IK solution is solved once and then
+    # wrist_rot is overwritten so the stored arm_joints already include the
+    # planned rotation — run_sequence() can pass them directly as arm_target.
+    for wrist_deg in (0, 45, 90, 135):
         wr    = math.radians(wrist_deg)
         gpos  = (bx, by, block_top + _GRASP_DZ)
         hpos  = (bx, by, _HOVER_Z)
+        ik    = _solve_arm(*gpos)
+        if ik is not None:
+            ik    = list(ik)
+            ik[4] = wr   # bake the planned wrist_rotate_joint into the solution
         candidates.append(GraspCandidate(
             label             = f"top_down_{wrist_deg}",
             grasp_pos         = gpos,
             hover_pos         = hpos,
             wrist_rot         = wr,
-            arm_joints        = _solve_arm(*gpos),
+            arm_joints        = ik,
             pre_grasp_fingers = list(_FINGERS_OPEN),
             grasp_fingers     = list(_FINGERS_SURROUND),
         ))
@@ -209,12 +244,16 @@ def generate_candidates(
          (bx,                 by - _HOVER_Z,      _HOVER_Z),
          -math.pi / 2),
     ):
+        ik = _solve_arm(*gpos)
+        if ik is not None:
+            ik    = list(ik)
+            ik[4] = wr
         candidates.append(GraspCandidate(
             label             = f"side_{label}",
             grasp_pos         = gpos,
             hover_pos         = hpos,
             wrist_rot         = wr,
-            arm_joints        = _solve_arm(*gpos),
+            arm_joints        = ik,
             pre_grasp_fingers = list(_FINGERS_OPEN),
             grasp_fingers     = list(_FINGERS_SURROUND),
         ))
@@ -244,15 +283,16 @@ def score_candidates(
 
         score = 0.0
 
-        if c.label.startswith("top_down"):
-            score += 10.0
+        if c.label == "top_down_90":
+            score += 20.0          # best empirical result: top-down, wrist 90°
+        elif c.label == "clipper":
+            score += 10.0          # kept as fallback
+        elif c.label.startswith("top_down"):
+            score += 8.0
 
         clr    = _approach_clearance(c.hover_pos, c.grasp_pos,
                                      obstacle_pos, obstacle_half)
         score += min(clr * 10.0, 2.0)
-
-        if abs(c.wrist_rot - math.pi / 2) < 0.1:
-            score += 0.5
 
         c.score = score
 
